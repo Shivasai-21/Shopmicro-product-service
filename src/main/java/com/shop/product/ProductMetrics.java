@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProductMetrics {
 
+    private static final String RESULT_TAG = "result";
+
     private final MeterRegistry registry;
 
     private final Counter productListRequests;
@@ -41,37 +43,37 @@ public class ProductMetrics {
 
         productLookupsFound = Counter.builder(
                 "shopmicro.products.lookup")
-                .tag("result", "found")
+                .tag(RESULT_TAG, "found")
                 .description("Successful product lookups")
                 .register(registry);
 
         productLookupsNotFound = Counter.builder(
                 "shopmicro.products.lookup")
-                .tag("result", "not_found")
+                .tag(RESULT_TAG, "not_found")
                 .description("Unsuccessful product lookups")
                 .register(registry);
 
         stockReservationsSuccessful = Counter.builder(
                 "shopmicro.products.stock.reservations")
-                .tag("result", "success")
+                .tag(RESULT_TAG, "success")
                 .description("Successful stock reservations")
                 .register(registry);
 
         stockReservationsFailed = Counter.builder(
                 "shopmicro.products.stock.reservations")
-                .tag("result", "failure")
+                .tag(RESULT_TAG, "failure")
                 .description("Failed stock reservations")
                 .register(registry);
 
         stockReleasesSuccessful = Counter.builder(
                 "shopmicro.products.stock.releases")
-                .tag("result", "success")
+                .tag(RESULT_TAG, "success")
                 .description("Successful stock releases")
                 .register(registry);
 
         stockReleasesFailed = Counter.builder(
                 "shopmicro.products.stock.releases")
-                .tag("result", "failure")
+                .tag(RESULT_TAG, "failure")
                 .description("Failed stock releases")
                 .register(registry);
 
