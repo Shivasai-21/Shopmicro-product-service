@@ -1,0 +1,172 @@
+
+@Library('shopmicro-library@main') _
+
+pipeline {
+    agent any
+
+    tools {
+        maven 'maven-3.10.2'
+    }
+
+    triggers {
+        githubPush()
+    }
+        parameters {
+        booleanParam(
+            name: 'PUSH_TO_ECR',
+            defaultValue: true,
+            description: 'Push this build image to Amazon ECR'
+        )
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        AWS_REGION = 'ap-south-1'
+        SERVICE_NAME = 'product-service'
+        IMAGE_NAME = 'shopmicro-product-service'
+        SERVICE_PATH = 'shopmicro/product-service'
+
+
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Maven Build') {
+            steps {
+                mavenbuild(
+                    servicePath: env.SERVICE_PATH,
+                    goals: 'clean verify'
+                )
+            }
+        }
+
+        
+        stage('SonarQube Scan') {
+            steps {
+                sonarqubescanner(
+                    servicePath: env.SERVICE_PATH,
+                    projectKey: 'shopmicro-product-service',
+                    projectName: 'ShopMicro Product Service',
+                    sonarInstallation: 'SonarQube'
+                )
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                sonarqubequalitygate(
+                    timeoutMinutes: 5
+                )
+            }
+        }
+
+
+        stage('Generate Image Tag') {
+            steps {
+                script {
+                    def commitId = sh(
+                        script: 'git rev-parse --short=12 HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    def buildDate = sh(
+                        script: 'date -u +%Y%m%d',
+                        returnStdout: true
+                    ).trim()
+
+                    env.IMAGE_TAG = "${commitId}-${buildDate}"
+
+                    echo "Git Commit: ${commitId}"
+                    echo "Image Tag: ${env.IMAGE_TAG}"
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                dockerbuild(
+                    imageName: env.IMAGE_NAME,
+                    imageTag: env.IMAGE_TAG,
+                    dockerfilePath: env.SERVICE_PATH
+                )
+            }
+        }
+
+        stage('Trivy Scan') {
+            steps {
+                trivyimagescan(
+                    imageName: env.IMAGE_NAME,
+                    imageTag: env.IMAGE_TAG,
+                    severity: 'CRITICAL'
+                )
+            }
+        }
+
+        stage('ECR Push') {
+            when {
+                expression {
+                    return params.PUSH_TO_ECR
+                }
+            }
+            steps {
+                script {
+                    def registry = ecrlogin(region: env.AWS_REGION)
+
+                    ecrpush(
+                        registry: registry,
+                        repository: env.IMAGE_NAME,
+                        imageName: env.IMAGE_NAME,
+                        imageTag: env.IMAGE_TAG
+                    )
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Pipeline completed successfully."
+            echo "Service: ${env.SERVICE_NAME}"
+            echo "Image: ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+        }
+
+        failure {
+            echo "Pipeline failed. Please check the failed stage."
+        }
+
+        unstable {
+            echo "Pipeline completed with unstable status. Check test results."
+        }
+
+        always {
+            echo "Build Number: ${env.BUILD_NUMBER}"
+
+            archiveArtifacts(
+                artifacts: '**/trivy-*.json,**/trivy-*.html,**/target/surefire-reports/*.xml',
+                allowEmptyArchive: true,
+                fingerprint: true
+            )
+            script {
+                if (env.IMAGE_TAG) {
+                    sh """
+                        docker rmi -f ${env.IMAGE_NAME}:${env.IMAGE_TAG} || true
+                    """
+                }
+            }
+        }
+
+        cleanup {
+            echo "Post-build processing completed."
+        }
+    }
+}
